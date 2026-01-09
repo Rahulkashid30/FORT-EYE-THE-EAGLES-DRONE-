@@ -1,0 +1,223 @@
+import tensorflow as tf
+import numpy as np
+import pandas as pd
+import cv2
+from PIL import Image
+import io
+import os
+from datetime import datetime
+from google.colab import files
+import ipywidgets as widgets
+from IPython.display import display, clear_output, HTML
+
+crack_dir = "cracked_frames"
+os.makedirs(crack_dir, exist_ok=True)
+
+log_file = "crack_detection_log.csv"
+if not os.path.exists(log_file):
+    df = pd.DataFrame(columns=["Image_Name", "Prediction", "Confidence"])
+    df.to_csv(log_file, index=False)
+
+def preprocess_image(image, target_size):
+    image = image.convert('RGB').resize(target_size)
+    image_array = np.array(image) / 255.0
+    return np.expand_dims(image_array, axis=0)
+
+def preprocess_frame(frame, target_size):
+    frame = cv2.resize(frame, target_size)
+    frame = frame / 255.0
+    return np.expand_dims(frame, axis=0)
+
+print("📁 Upload your model (.h5):")
+uploaded_model = files.upload()
+model_path = list(uploaded_model.keys())[0]
+model = tf.keras.models.load_model(model_path)
+input_height, input_width = model.input_shape[1:3]
+
+def apply_overlay(image_np, label):
+    overlay = image_np.copy()
+    color = (0, 255, 0) if label == "Not Cracked" else (255, 0, 0)
+    overlay[:] = color
+    alpha = 0.4
+    return cv2.addWeighted(overlay, alpha, image_np, 1 - alpha, 0)
+
+def display_result_decoratively(filename, label, confidence):
+    status_color = "#28a745" if label == "Not Cracked" else "#dc3545"
+    emoji = "✅" if label == "Not Cracked" else "⚠️"
+    label_html = f"<span style='background-color:{status_color}; color:white; padding:4px 10px; border-radius:12px;'>{emoji} {label}</span>"
+    bar_html = f"""
+        <div style="margin-top:6px;width:100%;background-color:#e9ecef;border-radius:8px;">
+          <div style="width:{confidence*100:.0f}%;background-color:{status_color};padding:4px;color:white;border-radius:8px;text-align:center;">
+            Confidence: {confidence*100:.1f}%
+          </div>
+        </div>
+    """
+    display(HTML(f"<h4>📂 File: <code>{filename}</code></h4>"))
+    display(HTML(label_html))
+    display(HTML(bar_html))
+
+def predict_and_log(image_name, image_data, is_frame=False):
+    if is_frame:
+        input_tensor = preprocess_frame(image_data, (input_width, input_height))
+        image_np = cv2.resize(image_data, (input_width, input_height))
+    else:
+        input_tensor = preprocess_image(image_data, (input_width, input_height))
+        image_np = np.array(image_data.resize((input_width, input_height)))
+
+    prediction = model.predict(input_tensor)[0][0]
+    label = "Cracked" if prediction > 0.5 else "Not Cracked"
+    confidence = prediction if prediction > 0.5 else 1 - prediction
+
+    if label == "Cracked":
+        save_path = os.path.join(crack_dir, f"cracked_{image_name}")
+        if is_frame:
+            cv2.imwrite(save_path, image_data)
+        else:
+            image_data.save(save_path)
+
+    overlayed = apply_overlay(image_np, label)
+    if is_frame:
+        overlayed = cv2.cvtColor(overlayed.astype(np.uint8), cv2.COLOR_BGR2RGB)
+    display_result_decoratively(image_name, label, confidence)
+    display(Image.fromarray(overlayed.astype(np.uint8)))
+
+    new_entry = pd.DataFrame([{
+        "Image_Name": image_name,
+        "Prediction": label,
+        "Confidence": round(confidence, 2)
+    }])
+    df = pd.read_csv(log_file)
+    df = pd.concat([df, new_entry], ignore_index=True)
+    df.to_csv(log_file, index=False)
+    return label, confidence
+
+file_upload = widgets.FileUpload(accept='.jpg,.jpeg,.png,.mp4,.avi', multiple=True)
+predict_button = widgets.Button(description="🎯 Predict", button_style='success')
+display_csv_button = widgets.Button(description="📊 Show CSV Log", button_style='info')
+output = widgets.Output()
+
+def on_predict_clicked(b):
+    with output:
+        clear_output()
+        if not file_upload.value:
+            print("❌ Please upload files.")
+            return
+
+        for uploaded_file in file_upload.value.values():
+            file_name = uploaded_file['metadata']['name']
+            file_content = uploaded_file['content']
+            ext = os.path.splitext(file_name)[-1].lower()
+            print(f"\n📂 Processing: {file_name}")
+
+            if ext in ['.jpg', '.jpeg', '.png']:
+                image = Image.open(io.BytesIO(file_content))
+                predict_and_log(file_name, image)
+
+            elif ext in ['.mp4', '.avi']:
+                with open(file_name, 'wb') as f:
+                    f.write(file_content)
+                cap = cv2.VideoCapture(file_name)
+                fps = cap.get(cv2.CAP_PROP_FPS)
+                frame_num = 0
+
+                while cap.isOpened():
+                    ret, frame = cap.read()
+                    if not ret:
+                        break
+                    if frame_num % int(fps) == 0:
+                        predict_and_log(f"{file_name}_frame_{frame_num}.jpg", frame, is_frame=True)
+                    frame_num += 1
+                cap.release()
+                os.remove(file_name)
+            else:
+                print("❌ Unsupported file type:", file_name)
+
+def on_display_csv_clicked(b):
+    with output:
+        clear_output()
+        df = pd.read_csv(log_file)
+        styled = df.style.set_table_attributes("style='display:inline'").set_caption("🗂️ Detection Log")\
+                  .set_properties(**{'background-color': '#f9f9f9', 'border': '1px solid #ccc'})\
+                  .highlight_max(subset='Confidence', color='lightgreen')
+        display(HTML("<h3>📄 Detection History</h3>"))
+        display(styled)
+
+predict_button.on_click(on_predict_clicked)
+display_csv_button.on_click(on_display_csv_clicked)
+
+display(widgets.VBox([
+    widgets.HTML("<h2>🔍 Wall Crack Detection System</h2>"),
+    file_upload, 
+    widgets.HBox([predict_button, display_csv_button]), 
+    output
+]))
+
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+def generate_report():
+    df = pd.read_csv(log_file)
+    if df.empty:
+        print("📭 No data available to generate report.")
+        return
+
+    clear_output()
+    display(HTML("<h2>📊 Crack Detection Report</h2>"))
+
+    # Bar chart: Count of Cracked vs Not Cracked
+    plt.figure(figsize=(6, 4))
+    sns.countplot(data=df, x="Prediction", palette="coolwarm")
+    plt.title("📈 Prediction Counts")
+    plt.xlabel("Prediction Class")
+    plt.ylabel("Number of Images")
+    plt.grid(True, linestyle='--', alpha=0.5)
+    plt.tight_layout()
+    plt.show()
+
+    # Pie chart: Proportion of Predictions
+    crack_counts = df["Prediction"].value_counts()
+    colors = ['#dc3545', '#28a745']
+    explode = (0.05, 0) if 'Cracked' in crack_counts else (0, 0.05)
+    crack_counts.plot.pie(
+        autopct='%1.1f%%',
+        colors=colors,
+        labels=crack_counts.index,
+        explode=explode,
+        shadow=True,
+        startangle=140,
+        figsize=(5, 5)
+    )
+    plt.title("🧾 Prediction Proportion")
+    plt.ylabel("")
+    plt.show()
+
+    # Confidence distribution
+    plt.figure(figsize=(6, 4))
+    sns.histplot(data=df, x="Confidence", hue="Prediction", bins=10, kde=True, palette="Set2")
+    plt.title("📌 Confidence Score Distribution")
+    plt.xlabel("Confidence")
+    plt.ylabel("Frequency")
+    plt.grid(True, linestyle='--', alpha=0.5)
+    plt.tight_layout()
+    plt.show()
+
+    # Show data table
+    styled = df.style.set_table_attributes("style='display:inline'").set_caption("📁 Prediction Summary")\
+        .set_properties(**{'background-color': '#f0f0f0', 'border': '1px solid gray'})\
+        .highlight_max(subset='Confidence', color='lightgreen')
+    display(styled)
+report_button = widgets.Button(description="📋 Generate Report", button_style='primary')
+
+def on_report_clicked(b):
+    with output:
+        generate_report()
+
+report_button.on_click(on_report_clicked)
+
+# Update widget display to include report button
+display(widgets.VBox([
+    widgets.HTML("<h2>🔍 Wall Crack Detection System</h2>"),
+    file_upload, 
+    widgets.HBox([predict_button, display_csv_button, report_button]), 
+    output
+]))

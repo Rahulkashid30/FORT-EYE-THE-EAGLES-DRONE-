@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Wall Crack Detection</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f2f2f2;
+            margin: 0;
+            padding: 0;
+        }
+
+        .container {
+            width: 600px;
+            margin: 30px auto;
+            background: white;
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.2);
+        }
+
+        h2 {
+            text-align: center;
+            color: #333;
+        }
+
+        form {
+            margin-bottom: 25px;
+        }
+
+        label {
+            font-weight: bold;
+        }
+
+        input[type="file"], input[type="submit"], button {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            margin-top: 8px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+        }
+
+        input[type="submit"], button {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+
+        input[type="submit"]:hover, button:hover {
+            background-color: #2980b9;
+        }
+
+        .message {
+            background: #e7f4e4;
+            padding: 15px;
+            margin-top: 20px;
+            border-left: 6px solid #2ecc71;
+        }
+
+        .image-preview {
+            margin-top: 15px;
+            text-align: center;
+        }
+
+        .image-preview img {
+            max-width: 100%;
+            border-radius: 10px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+
+        .footer {
+            margin-top: 40px;
+            text-align: center;
+            font-size: 14px;
+            color: #aaa;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>Wall Crack Detection</h2>
+
+        <!-- Upload Image -->
+        <form action="/upload_image" method="POST" enctype="multipart/form-data">
+            <label>Upload Image:</label>
+            <input type="file" name="image" accept="image/*" required>
+            <input type="submit" value="Detect Crack from Image">
+        </form>
+
+        <!-- Upload Video -->
+        <form action="/upload_video" method="POST" enctype="multipart/form-data">
+            <label>Upload Video:</label>
+            <input type="file" name="video" accept="video/*" required>
+            <input type="submit" value="Detect Crack from Video">
+        </form>
+
+        <!-- Live Stream -->
+        <form action="/live" method="GET">
+            <label>Start Live Stream:</label>
+            <button type="submit">Start Live Camera Detection</button>
+        </form>
+
+        <!-- Show Result -->
+        {% if message %}
+        <div class="message">
+            <strong>{{ message }}</strong>
+        </div>
+        {% endif %}
+
+        <!-- Image Preview -->
+        {% if image %}
+        <div class="image-preview">
+            <img src="{{ image }}" alt="Uploaded Image">
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="footer">
+        &copy; 2025 Wall Crack Detection Project
+    </div>
+</body>
+</html>
